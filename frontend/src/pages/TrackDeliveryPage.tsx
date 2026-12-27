@@ -468,16 +468,10 @@ export const TrackDeliveryPage: React.FC = () => {
             </p>
           </div>
         </div>
-
-        {/* Route ETA Sync Indicator */}
-        <div className="hidden sm:flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-full text-xs font-medium text-indigo-700">
-          <RefreshCw className={`w-3.5 h-3.5 ${etaLoading ? 'animate-spin' : ''}`} />
-          Route ETA auto-refreshed (30s cache)
-        </div>
       </div>
 
       {/* Stats Summary Panel */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
             <Compass className="w-5 h-5" />
@@ -489,26 +483,6 @@ export const TrackDeliveryPage: React.FC = () => {
             <p className="text-xl font-black text-slate-900">
               {routeEta?.roadDistanceKm !== undefined && routeEta?.roadDistanceKm !== null
                 ? `${routeEta.roadDistanceKm} km`
-                : etaLoading ? 'Calculating...' : '—'}
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-            <Clock className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Estimated arrival</p>
-            <p className="text-xl font-black text-slate-900">
-              {donation?.status === 'DELIVERED' || delivery?.status === 'DELIVERED' || routeEta?.routingStatus === 'DELIVERY_COMPLETED'
-                ? 'Delivered'
-                : routeEta?.routingStatus === 'DRIVER_OFFLINE'
-                ? '—'
-                : routeEta?.durationMinutes !== undefined && routeEta?.durationMinutes !== null
-                ? `${routeEta.durationMinutes} min`
-                : routeEta?.routingStatus === 'FALLBACK_ESTIMATE'
-                ? 'Unavailable (Road routing offline)'
                 : etaLoading ? 'Calculating...' : '—'}
             </p>
           </div>
@@ -530,7 +504,7 @@ export const TrackDeliveryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ETA Disclaimer / Traffic Awareness Banner */}
+      {/* Route Information Banner */}
       {routeEta && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-2xl text-xs text-slate-600">
           <div className="flex items-center gap-2">
@@ -547,11 +521,6 @@ export const TrackDeliveryPage: React.FC = () => {
                   ? 'Delivery completed'
                   : routeEta.statusMessage || 'Road routing active'}
               </span>
-              {!routeEta.trafficAware && (
-                <span className="text-slate-500 font-normal">
-                  &bull; ETA based on road routing — live traffic not available
-                </span>
-              )}
             </div>
           </div>
           {routeEta.calculatedAt && (
@@ -567,7 +536,7 @@ export const TrackDeliveryPage: React.FC = () => {
         <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-2xl text-xs flex items-center gap-2.5 shadow-sm">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span className="font-medium">
-            Warning: Location update is delayed (Driver offline). Displayed position and ETA may not reflect real-time conditions.
+            Warning: Location update is delayed (Driver offline). Displayed position may not reflect real-time conditions.
           </span>
         </div>
       )}
@@ -822,8 +791,6 @@ export const TrackDeliveryPage: React.FC = () => {
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#7567E8] text-white shrink-0">
                   {donation?.status === 'DELIVERED'
                     ? 'Delivered'
-                    : routeEta && routeEta.durationMinutes !== null && routeEta.durationMinutes !== undefined
-                    ? `ETA: ${routeEta.durationMinutes}m`
                     : 'Tracking'}
                 </span>
               </div>

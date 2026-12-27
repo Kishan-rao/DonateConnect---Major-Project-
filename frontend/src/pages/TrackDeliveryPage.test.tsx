@@ -167,7 +167,7 @@ describe('TrackDeliveryPage', () => {
     expect(screen.getByText(/CLOTHES/i)).toBeInTheDocument();
   });
 
-  it('2. displays authoritative road distance, arrival duration, and non-traffic notice', async () => {
+  it('2. displays authoritative road distance, target destination, and road routing notice without ETA UI', async () => {
     renderPage();
 
     await waitFor(() => expect(screen.queryByText('Initializing live map tracker...')).not.toBeInTheDocument());
@@ -178,12 +178,20 @@ describe('TrackDeliveryPage', () => {
     });
     expect(screen.getByText(/Road distance remaining/i)).toBeInTheDocument();
 
-    // Estimated arrival duration
-    expect(screen.getByText('28 min')).toBeInTheDocument();
-    expect(screen.getByText(/Estimated arrival/i)).toBeInTheDocument();
+    // Target destination preserved
+    expect(screen.getByText(/Target Destination/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Test NGO').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Test Address').length).toBeGreaterThan(0);
 
-    // Traffic awareness disclaimer
-    expect(screen.getByText(/ETA based on road routing — live traffic not available/i)).toBeInTheDocument();
+    // OpenStreetMap road routing notice retained without ETA/traffic text
+    expect(screen.getByText(/Route calculated via OpenStreetMap road routing\./i)).toBeInTheDocument();
+
+    // ETA-related UI must be absent
+    expect(screen.queryByText(/Estimated arrival/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('28 min')).not.toBeInTheDocument();
+    expect(screen.queryByText(/auto-refreshed/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/live traffic/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bETA\b/i)).not.toBeInTheDocument();
 
     // Map polyline rendered from backend coordinates
     const polylines = screen.getAllByTestId('polyline');
@@ -205,6 +213,7 @@ describe('TrackDeliveryPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/Warning: Location update is delayed \(Driver offline\)/i)).toBeInTheDocument();
     });
+    expect(screen.queryByText(/\bETA\b/i)).not.toBeInTheDocument();
   });
 
   it('4. displays fallback notice when routingStatus is FALLBACK_ESTIMATE', async () => {
@@ -224,7 +233,7 @@ describe('TrackDeliveryPage', () => {
       expect(screen.getByText(/Estimated distance based on urban road network factor \(OSRM route unavailable\)/i)).toBeInTheDocument();
     });
     expect(screen.getByText('8.5 km')).toBeInTheDocument();
-    expect(screen.getByText('20 min')).toBeInTheDocument();
+    expect(screen.queryByText('20 min')).not.toBeInTheDocument();
   });
 
   it('5. displays missing destination coordinates message without crashing or inventing a route', async () => {
@@ -438,7 +447,7 @@ describe('TrackDeliveryPage', () => {
     expect(screen.getAllByText(/Delivery Completed/i).length).toBeGreaterThan(0);
     expect(screen.getByTestId('map-container')).toBeInTheDocument();
   });
-  it('8. displays dash for ETA when driver is offline without fabricating a countdown or fake minutes', async () => {
+  it('8. displays dash for road distance when driver is offline without fabricating a value', async () => {
     vi.mocked(donationApi.getDeliveryRouteEta).mockResolvedValue({
       ...mockRouteEta,
       routingStatus: 'DRIVER_OFFLINE',
@@ -455,11 +464,12 @@ describe('TrackDeliveryPage', () => {
       expect(screen.getByText('Waiting for driver GPS location...')).toBeInTheDocument();
     });
 
-    // ETA stat displays dash, never a hardcoded fake countdown
+    // Road distance stat displays dash, never a hardcoded value
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Estimated arrival/i)).not.toBeInTheDocument();
   });
 
-  it('9. prevents older asynchronous ETA response from overwriting newer response', async () => {
+  it('9. prevents older asynchronous route response from overwriting newer distance response', async () => {
     let resolveFirst: (val: any) => void;
     const firstPromise = new Promise((resolve) => {
       resolveFirst = resolve;
@@ -471,7 +481,7 @@ describe('TrackDeliveryPage', () => {
       roadDistanceKm: 3.5,
     };
 
-    // First call hangs, second call resolves immediately with 12 min
+    // First call hangs, second call resolves immediately with 3.5 km
     vi.mocked(donationApi.getDeliveryRouteEta)
       .mockReturnValueOnce(firstPromise as any)
       .mockResolvedValueOnce(secondResponse);
@@ -482,20 +492,20 @@ describe('TrackDeliveryPage', () => {
 
     // Second call resolves
     await waitFor(() => {
-      expect(screen.getByText('12 min')).toBeInTheDocument();
+      expect(screen.getByText('3.5 km')).toBeInTheDocument();
     });
 
-    // Now first (older) call resolves with 28 min
+    // Now first (older) call resolves with 7.6 km
     resolveFirst!({
       ...mockRouteEta,
       durationMinutes: 28,
       roadDistanceKm: 7.6,
     });
 
-    // Wait a tick and verify 12 min is preserved, not overwritten by older 28 min response
+    // Wait a tick and verify 3.5 km is preserved, not overwritten by older 7.6 km response
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByText('12 min')).toBeInTheDocument();
-    expect(screen.queryByText('28 min')).not.toBeInTheDocument();
+    expect(screen.getByText('3.5 km')).toBeInTheDocument();
+    expect(screen.queryByText('7.6 km')).not.toBeInTheDocument();
   });
 
   it('10. renders zoom and full-screen controls on delivery tracking map', async () => {
@@ -519,6 +529,8 @@ describe('TrackDeliveryPage', () => {
 
     expect(screen.getByRole('button', { name: 'Exit full screen' })).toBeInTheDocument();
     expect(screen.getByText('CLOTHES Donation')).toBeInTheDocument();
+    expect(screen.getByText('Tracking')).toBeInTheDocument();
+    expect(screen.queryByText(/ETA:/i)).not.toBeInTheDocument();
 
     // Exit full screen
     fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
