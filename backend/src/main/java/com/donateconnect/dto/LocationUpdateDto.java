@@ -25,4 +25,7 @@ public class LocationUpdateDto {
     private Double speed;
     private Double heading;
     private LocalDateTime timestamp;
+    private String deliveryStatus;
+    private String donationStatus;
+    private String eventType;
 }

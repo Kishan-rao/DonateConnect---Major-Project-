@@ -31,6 +31,9 @@ public class VolunteerServiceImpl implements VolunteerService {
     private final StatusHistoryRepository statusHistoryRepository;
     private final com.donateconnect.service.NotificationService notificationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
+
     @Override
     @Transactional(readOnly = true)
     public Page<DonationResponseDto> getAvailablePickups(Pageable pageable) {
@@ -193,6 +196,9 @@ public class VolunteerServiceImpl implements VolunteerService {
                     notificationService.notifyUser(donation.getNgo().getUser(), "A donation is on its way to your hub.", donationId, true);
                 }
             }
+            if (delivery != null) {
+                broadcastStatusUpdate(delivery, donation);
+            }
         } else if (newStatus == VolunteerTask.TaskStatus.CANCELLED) {
             Delivery delivery = deliveryRepository.findByDonationId(task.getDonation().getId()).orElse(null);
             if (delivery != null) {
@@ -215,9 +221,47 @@ public class VolunteerServiceImpl implements VolunteerService {
             if (notificationService != null && donation.getNgo() != null && donation.getNgo().getUser() != null) {
                 notificationService.notifyUser(donation.getNgo().getUser(), "A delivery claim was cancelled by the volunteer and returned to the pickup pool.", donation.getId(), false);
             }
+            if (delivery != null) {
+                broadcastStatusUpdate(delivery, donation);
+            }
         }
 
         return mapTaskToDto(task);
+    }
+
+    private void broadcastStatusUpdate(Delivery delivery, Donation donation) {
+        if (messagingTemplate == null || donation == null) {
+            return;
+        }
+        try {
+            com.donateconnect.dto.LocationUpdateDto event = new com.donateconnect.dto.LocationUpdateDto();
+            event.setDeliveryId(delivery.getId());
+            event.setLat(delivery.getLastLat());
+            event.setLng(delivery.getLastLng());
+            event.setTimestamp(java.time.LocalDateTime.now());
+            event.setDeliveryStatus(delivery.getStatus().name());
+            event.setDonationStatus(donation.getStatus().name());
+            event.setEventType("STATUS_UPDATE");
+            String topic = "/topic/donation/" + donation.getId();
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                try {
+                                    messagingTemplate.convertAndSend(topic, event);
+                                } catch (Exception ignored) {
+                                    // Non-blocking broadcast
+                                }
+                            }
+                        }
+                );
+            } else {
+                messagingTemplate.convertAndSend(topic, event);
+            }
+        } catch (Exception ignored) {
+            // Non-blocking broadcast
+        }
     }
 
     /**

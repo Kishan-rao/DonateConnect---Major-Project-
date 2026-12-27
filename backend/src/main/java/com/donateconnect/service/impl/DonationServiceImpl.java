@@ -204,7 +204,7 @@ public class DonationServiceImpl implements DonationService {
 
         if (newStatus == DonationStatus.REJECTED && deliveryRepository != null) {
             boolean hasActiveDelivery = deliveryRepository.existsByDonationIdAndStatusIn(donationId, 
-                List.of(DeliveryStatus.ACCEPTED_BY_VOLUNTEER, DeliveryStatus.EN_ROUTE_TO_PICKUP, DeliveryStatus.PICKED_UP, DeliveryStatus.EN_ROUTE_TO_NGO));
+                List.of(DeliveryStatus.ACCEPTED_BY_VOLUNTEER, DeliveryStatus.EN_ROUTE_TO_PICKUP, DeliveryStatus.ARRIVED_AT_DONOR, DeliveryStatus.PICKED_UP, DeliveryStatus.EN_ROUTE_TO_NGO, DeliveryStatus.ARRIVED_AT_NGO));
             if (hasActiveDelivery) {
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Cannot reject a donation that has already been accepted by a volunteer courier");
             }

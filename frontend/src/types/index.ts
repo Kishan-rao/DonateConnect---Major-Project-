@@ -4,7 +4,15 @@ export type Category = 'CLOTHES' | 'FOOD' | 'BOOKS' | 'STATIONERY' | 'TOYS' | 'O
 
 export type DonationStatus = 'REQUESTED' | 'ACCEPTED' | 'REJECTED' | 'PICKED_UP' | 'DELIVERED';
 
-export type DeliveryStatus = 'ASSIGNED' | 'ACCEPTED_BY_VOLUNTEER' | 'EN_ROUTE_TO_PICKUP' | 'PICKED_UP' | 'EN_ROUTE_TO_NGO' | 'DELIVERED';
+export type DeliveryStatus =
+  | 'ASSIGNED'
+  | 'ACCEPTED_BY_VOLUNTEER'
+  | 'EN_ROUTE_TO_PICKUP'
+  | 'ARRIVED_AT_DONOR'
+  | 'PICKED_UP'
+  | 'EN_ROUTE_TO_NGO'
+  | 'ARRIVED_AT_NGO'
+  | 'DELIVERED';
 
 export interface DeliveryDto {
   id: string;
@@ -42,6 +50,70 @@ export interface RouteEtaDto {
   routingStatus: 'SUCCESS' | 'FALLBACK_ESTIMATE' | 'DRIVER_OFFLINE' | 'MISSING_COORDINATES' | 'DELIVERY_COMPLETED' | string;
   statusMessage?: string | null;
   routeCoordinates?: [number, number][];
+}
+
+export interface RouteStepDto {
+  stepNumber: number;
+  leg: 1 | 2 | number;
+  instruction: string;
+  maneuverType: string;
+  maneuverModifier?: string | null;
+  streetName?: string | null;
+  distanceMeters: number;
+  durationSeconds: number;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface RouteLegDto {
+  legNumber: 1 | 2 | number;
+  label: string;
+  legStatus: 'ACTIVE' | 'COMPLETED' | 'UPCOMING' | 'WAITING_GPS' | 'UNAVAILABLE' | string;
+  originLat?: number | null;
+  originLng?: number | null;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
+  destinationName?: string | null;
+  destinationAddress?: string | null;
+  roadDistanceKm?: number | null;
+  roadDistanceMeters?: number | null;
+  durationMinutes?: number | null;
+  durationSeconds?: number | null;
+  provider: string;
+  routingStatus: 'SUCCESS' | 'FALLBACK_ESTIMATE' | 'DRIVER_OFFLINE' | 'MISSING_COORDINATES' | 'DELIVERY_COMPLETED' | string;
+  statusMessage?: string | null;
+  routeCoordinates?: [number, number][];
+  steps?: RouteStepDto[];
+}
+
+export interface TwoLegNavigationDto {
+  deliveryId: string;
+  donationId: string;
+  deliveryStatus: string;
+  donationStatus: string;
+  activeLeg: 1 | 2 | number;
+  leg1Completed: boolean;
+  driverLat?: number | null;
+  driverLng?: number | null;
+  driverLastLocationAt?: string | null;
+  staleGps: boolean;
+  pickupAddress?: string | null;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  ngoName?: string | null;
+  ngoAddress?: string | null;
+  ngoLat?: number | null;
+  ngoLng?: number | null;
+  totalDistanceKm?: number | null;
+  totalDurationMinutes?: number | null;
+  remainingDistanceKm?: number | null;
+  remainingDurationMinutes?: number | null;
+  calculatedAt?: string | null;
+  trafficAware: boolean;
+  provider: string;
+  leg1: RouteLegDto;
+  leg2: RouteLegDto;
+  steps: RouteStepDto[];
 }
 
 export interface User {

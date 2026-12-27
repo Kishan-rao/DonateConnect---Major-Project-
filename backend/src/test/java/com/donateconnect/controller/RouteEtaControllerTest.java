@@ -2,6 +2,7 @@ package com.donateconnect.controller;
 
 import com.donateconnect.config.JwtUtils;
 import com.donateconnect.dto.RouteEtaDto;
+import com.donateconnect.dto.TwoLegNavigationDto;
 import com.donateconnect.entity.Role;
 import com.donateconnect.entity.User;
 import com.donateconnect.repository.UserRepository;
@@ -127,5 +128,63 @@ class RouteEtaControllerTest {
                         .header("Authorization", "Bearer " + donorToken)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/deliveries/donations/{id}/navigation returns 403 for DONOR and NGO roles")
+    void testGetNavigationForbiddenForDonorAndNgo() throws Exception {
+        User ngoUser = userRepository.save(User.builder()
+                .email("ngo_nav_" + UUID.randomUUID() + "@test.com")
+                .passwordHash("hash")
+                .fullName("NGO Tester")
+                .role(Role.NGO)
+                .approved(true)
+                .build());
+        String ngoToken = jwtUtils.generateToken(ngoUser);
+
+        mockMvc.perform(get("/api/deliveries/donations/" + donationId + "/navigation")
+                        .header("Authorization", "Bearer " + donorToken)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/deliveries/donations/" + donationId + "/navigation")
+                        .header("Authorization", "Bearer " + ngoToken)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/deliveries/donations/{id}/navigation returns 200 for assigned VOLUNTEER")
+    void testGetNavigationAllowedForVolunteer() throws Exception {
+        User volunteerUser = userRepository.save(User.builder()
+                .email("vol_nav_" + UUID.randomUUID() + "@test.com")
+                .passwordHash("hash")
+                .fullName("Volunteer Tester")
+                .role(Role.VOLUNTEER)
+                .approved(true)
+                .build());
+        String volToken = jwtUtils.generateToken(volunteerUser);
+
+        TwoLegNavigationDto navDto = TwoLegNavigationDto.builder()
+                .deliveryId(UUID.randomUUID())
+                .donationId(donationId)
+                .deliveryStatus("EN_ROUTE_TO_PICKUP")
+                .activeLeg(1)
+                .leg1Completed(false)
+                .totalDistanceKm(7.7)
+                .provider("OSRM")
+                .steps(Collections.emptyList())
+                .build();
+
+        when(routingService.calculateTwoLegNavigation(eq(donationId), eq(volunteerUser.getId()), eq("ROLE_VOLUNTEER")))
+                .thenReturn(navDto);
+
+        mockMvc.perform(get("/api/deliveries/donations/" + donationId + "/navigation")
+                        .header("Authorization", "Bearer " + volToken)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.activeLeg", is(1)))
+                .andExpect(jsonPath("$.data.totalDistanceKm", is(7.7)));
     }
 }

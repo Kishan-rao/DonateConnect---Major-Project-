@@ -40,6 +40,7 @@ public class DeliveryServiceImpl implements DeliveryService {
     private final com.donateconnect.service.NotificationService notificationService;
     private final StatusHistoryRepository statusHistoryRepository;
     private final com.donateconnect.service.NgoUrgentNeedService urgentNeedService;
+    private final org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
 
     @org.springframework.beans.factory.annotation.Autowired
     public DeliveryServiceImpl(
@@ -49,7 +50,8 @@ public class DeliveryServiceImpl implements DeliveryService {
             com.donateconnect.service.StorageService storageService,
             com.donateconnect.service.NotificationService notificationService,
             StatusHistoryRepository statusHistoryRepository,
-            com.donateconnect.service.NgoUrgentNeedService urgentNeedService
+            com.donateconnect.service.NgoUrgentNeedService urgentNeedService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate
     ) {
         this.deliveryRepository = deliveryRepository;
         this.donationRepository = donationRepository;
@@ -58,6 +60,19 @@ public class DeliveryServiceImpl implements DeliveryService {
         this.notificationService = notificationService;
         this.statusHistoryRepository = statusHistoryRepository;
         this.urgentNeedService = urgentNeedService;
+        this.messagingTemplate = messagingTemplate;
+    }
+
+    public DeliveryServiceImpl(
+            DeliveryRepository deliveryRepository,
+            DonationRepository donationRepository,
+            VolunteerTaskRepository volunteerTaskRepository,
+            com.donateconnect.service.StorageService storageService,
+            com.donateconnect.service.NotificationService notificationService,
+            StatusHistoryRepository statusHistoryRepository,
+            com.donateconnect.service.NgoUrgentNeedService urgentNeedService
+    ) {
+        this(deliveryRepository, donationRepository, volunteerTaskRepository, storageService, notificationService, statusHistoryRepository, urgentNeedService, null);
     }
 
     public DeliveryServiceImpl(
@@ -68,7 +83,7 @@ public class DeliveryServiceImpl implements DeliveryService {
             com.donateconnect.service.NotificationService notificationService,
             StatusHistoryRepository statusHistoryRepository
     ) {
-        this(deliveryRepository, donationRepository, volunteerTaskRepository, storageService, notificationService, statusHistoryRepository, null);
+        this(deliveryRepository, donationRepository, volunteerTaskRepository, storageService, notificationService, statusHistoryRepository, null, null);
     }
 
     @Override
@@ -152,16 +167,24 @@ public class DeliveryServiceImpl implements DeliveryService {
         notifyStatusChange(delivery, newStatus);
 
         Delivery saved = deliveryRepository.save(delivery);
+        broadcastStatusUpdate(saved);
         return mapToDto(saved);
     }
 
     private boolean isValidTransition(DeliveryStatus current, DeliveryStatus next) {
         return switch (current) {
             case ASSIGNED -> next == DeliveryStatus.ACCEPTED_BY_VOLUNTEER;
-            case ACCEPTED_BY_VOLUNTEER -> next == DeliveryStatus.EN_ROUTE_TO_PICKUP;
-            case EN_ROUTE_TO_PICKUP -> next == DeliveryStatus.PICKED_UP;
-            case PICKED_UP -> next == DeliveryStatus.EN_ROUTE_TO_NGO;
-            case EN_ROUTE_TO_NGO -> next == DeliveryStatus.DELIVERED;
+            case ACCEPTED_BY_VOLUNTEER -> next == DeliveryStatus.EN_ROUTE_TO_PICKUP
+                    || next == DeliveryStatus.ARRIVED_AT_DONOR
+                    || next == DeliveryStatus.PICKED_UP;
+            case EN_ROUTE_TO_PICKUP -> next == DeliveryStatus.ARRIVED_AT_DONOR
+                    || next == DeliveryStatus.PICKED_UP;
+            case ARRIVED_AT_DONOR -> next == DeliveryStatus.PICKED_UP;
+            case PICKED_UP -> next == DeliveryStatus.EN_ROUTE_TO_NGO
+                    || next == DeliveryStatus.ARRIVED_AT_NGO;
+            case EN_ROUTE_TO_NGO -> next == DeliveryStatus.ARRIVED_AT_NGO
+                    || next == DeliveryStatus.DELIVERED;
+            case ARRIVED_AT_NGO -> next == DeliveryStatus.DELIVERED;
             case DELIVERED -> false;
         };
     }
@@ -197,8 +220,10 @@ public class DeliveryServiceImpl implements DeliveryService {
         }
 
         // Validate state
-        if (delivery.getStatus() != DeliveryStatus.EN_ROUTE_TO_NGO && delivery.getStatus() != DeliveryStatus.PICKED_UP) {
-            throw new IllegalArgumentException("Delivery must be PICKED_UP or EN_ROUTE_TO_NGO to complete");
+        if (delivery.getStatus() != DeliveryStatus.EN_ROUTE_TO_NGO
+                && delivery.getStatus() != DeliveryStatus.PICKED_UP
+                && delivery.getStatus() != DeliveryStatus.ARRIVED_AT_NGO) {
+            throw new IllegalArgumentException("Delivery must be PICKED_UP, EN_ROUTE_TO_NGO, or ARRIVED_AT_NGO to complete");
         }
 
         byte[] proofData = validateProofImage(proofImage);
@@ -250,7 +275,9 @@ public class DeliveryServiceImpl implements DeliveryService {
             urgentNeedService.updateFulfilmentProgress(donation.getUrgentNeed().getId());
         }
 
-        return mapToDto(deliveryRepository.save(delivery));
+        Delivery saved = deliveryRepository.save(delivery);
+        broadcastStatusUpdate(saved);
+        return mapToDto(saved);
     }
 
     @Override
@@ -346,14 +373,26 @@ public class DeliveryServiceImpl implements DeliveryService {
                 donorMessage = "A volunteer has been assigned to pick up your donation.";
                 ngoMessage = "A volunteer has been assigned to deliver a donation to your hub.";
                 break;
+            case EN_ROUTE_TO_PICKUP:
+                donorMessage = "Your delivery partner is on the way to your pickup location.";
+                ngoMessage = "A delivery partner is heading to the donor pickup location.";
+                break;
+            case ARRIVED_AT_DONOR:
+                donorMessage = "Your delivery partner has arrived at the pickup location.";
+                ngoMessage = "The delivery partner has arrived at the donor pickup location.";
+                break;
             case PICKED_UP:
                 donorMessage = "Your donation has been picked up and is en route!";
                 ngoMessage = "A donation is on its way to your hub.";
                 emailImportant = true;
                 break;
             case EN_ROUTE_TO_NGO:
-                donorMessage = "Your donation is nearing its destination!";
-                ngoMessage = "A volunteer is near your destination to drop off a donation.";
+                donorMessage = "Your donation is on the way to the verified NGO!";
+                ngoMessage = "A delivery partner is en route to your hub with a donation.";
+                break;
+            case ARRIVED_AT_NGO:
+                donorMessage = "Your donation has arrived at the NGO destination.";
+                ngoMessage = "The delivery partner has arrived at your hub. Please share the OTP to verify handoff.";
                 break;
             case DELIVERED:
                 donorMessage = "Your donation has been successfully delivered! Thank you for your contribution.";
@@ -371,6 +410,41 @@ public class DeliveryServiceImpl implements DeliveryService {
         }
         if (ngoMessage != null) {
             notificationService.notifyUser(delivery.getDonation().getNgo().getUser(), ngoMessage, donationId, emailImportant);
+        }
+    }
+
+    private void broadcastStatusUpdate(Delivery delivery) {
+        if (messagingTemplate == null || delivery.getDonation() == null) {
+            return;
+        }
+        try {
+            com.donateconnect.dto.LocationUpdateDto event = new com.donateconnect.dto.LocationUpdateDto();
+            event.setDeliveryId(delivery.getId());
+            event.setLat(delivery.getLastLat());
+            event.setLng(delivery.getLastLng());
+            event.setTimestamp(LocalDateTime.now());
+            event.setDeliveryStatus(delivery.getStatus().name());
+            event.setDonationStatus(delivery.getDonation().getStatus().name());
+            event.setEventType("STATUS_UPDATE");
+            String topic = "/topic/donation/" + delivery.getDonation().getId();
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                try {
+                                    messagingTemplate.convertAndSend(topic, event);
+                                } catch (Exception ignored) {
+                                    // Non-blocking broadcast
+                                }
+                            }
+                        }
+                );
+            } else {
+                messagingTemplate.convertAndSend(topic, event);
+            }
+        } catch (Exception ignored) {
+            // Non-blocking real-time broadcast; clients also poll status
         }
     }
 

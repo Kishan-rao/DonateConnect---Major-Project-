@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { ApiResponse, CreateDonationRequest, DeliveryDto, Donation, DonationComment, DonationStatus, HealthStatus, PageResponse, RouteEtaDto } from '../types';
+import { ApiResponse, CreateDonationRequest, DeliveryDto, DeliveryStatus, Donation, DonationComment, DonationStatus, HealthStatus, PageResponse, RouteEtaDto, TwoLegNavigationDto } from '../types';
 
 export const getHealthStatus = async (): Promise<HealthStatus> => {
   try {
@@ -91,6 +91,16 @@ export const getLiveLocation = async (donationId: string) => {
 
 export const getDeliveryRouteEta = async (donationId: string): Promise<RouteEtaDto> => {
   const response = await apiClient.get<ApiResponse<RouteEtaDto>>(`/deliveries/donations/${donationId}/route-eta`);
+  return response.data.data;
+};
+
+export const getTwoLegNavigation = async (donationId: string): Promise<TwoLegNavigationDto> => {
+  const response = await apiClient.get<ApiResponse<TwoLegNavigationDto>>(`/deliveries/donations/${donationId}/navigation`);
+  return response.data.data;
+};
+
+export const updateDeliveryStatus = async (deliveryId: string, status: DeliveryStatus): Promise<DeliveryDto> => {
+  const response = await apiClient.patch<ApiResponse<DeliveryDto>>(`/volunteer/deliveries/${deliveryId}/status`, { status });
   return response.data.data;
 };
 

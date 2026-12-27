@@ -3,6 +3,7 @@ package com.donateconnect.controller;
 import com.donateconnect.dto.ApiResponse;
 import com.donateconnect.dto.LocationUpdateDto;
 import com.donateconnect.dto.RouteEtaDto;
+import com.donateconnect.dto.TwoLegNavigationDto;
 import com.donateconnect.entity.Delivery;
 import com.donateconnect.entity.User;
 import com.donateconnect.exception.ResourceNotFoundException;
@@ -58,11 +59,13 @@ public class LocationRestController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
-        // Coordinate sanity check: reject (0,0), NaN, or Infinite
+        // Coordinate sanity check: reject (0,0), NaN, Infinite, or out-of-range coordinates
         if (location.getLat() == null || location.getLng() == null ||
             (Math.abs(location.getLat()) < 1e-6 && Math.abs(location.getLng()) < 1e-6) ||
             location.getLat().isNaN() || location.getLng().isNaN() ||
-            location.getLat().isInfinite() || location.getLng().isInfinite()) {
+            location.getLat().isInfinite() || location.getLng().isInfinite() ||
+            location.getLat() < -90.0 || location.getLat() > 90.0 ||
+            location.getLng() < -180.0 || location.getLng() > 180.0) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error("Invalid GPS coordinates"));
         }
@@ -85,6 +88,8 @@ public class LocationRestController {
         }
 
         location.setDeliveryId(delivery.getId());
+        location.setDeliveryStatus(delivery.getStatus().name());
+        location.setDonationStatus(delivery.getDonation().getStatus().name());
         deliveryRepository.updateLocation(delivery.getId(), location.getLat(), location.getLng(), java.time.LocalDateTime.now());
 
         messagingTemplate.convertAndSend("/topic/donation/" + delivery.getDonation().getId(), location);
@@ -126,6 +131,8 @@ public class LocationRestController {
         dto.setLat(delivery.getLastLat());
         dto.setLng(delivery.getLastLng());
         dto.setTimestamp(delivery.getLastLocationAt());
+        dto.setDeliveryStatus(delivery.getStatus().name());
+        dto.setDonationStatus(delivery.getDonation().getStatus().name());
 
         return ResponseEntity.ok(ApiResponse.success("Fetched latest location", dto));
     }
@@ -140,6 +147,18 @@ public class LocationRestController {
         String role = authentication.getAuthorities().iterator().next().getAuthority();
         RouteEtaDto routeEta = routingService.calculateDeliveryRouteEta(donationId, userId, role);
         return ResponseEntity.ok(ApiResponse.success("Fetched delivery route ETA", routeEta));
+    }
+
+    @GetMapping("/donations/{id}/navigation")
+    @PreAuthorize("hasAnyRole('VOLUNTEER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<TwoLegNavigationDto>> getTwoLegNavigation(
+            Authentication authentication,
+            @PathVariable("id") UUID donationId
+    ) {
+        UUID userId = getUserIdFromAuth(authentication);
+        String role = authentication.getAuthorities().iterator().next().getAuthority();
+        TwoLegNavigationDto navigation = routingService.calculateTwoLegNavigation(donationId, userId, role);
+        return ResponseEntity.ok(ApiResponse.success("Fetched two-leg navigation route", navigation));
     }
 
     private UUID getUserIdFromAuth(Authentication authentication) {

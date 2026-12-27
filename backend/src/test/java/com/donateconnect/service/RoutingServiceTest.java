@@ -425,4 +425,132 @@ class RoutingServiceTest {
         // Verify OSRM was invoked TWICE due to meaningful movement (> 30m)
         verify(restTemplate, times(2)).exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class));
     }
+
+    @Test
+    @DisplayName("14. Two-leg navigation before pickup returns active Leg 1, upcoming Leg 2, and parsed turn-by-turn steps")
+    void testTwoLegNavigationBeforePickup() {
+        when(deliveryRepository.findByDonationId(donationId)).thenReturn(Optional.of(delivery));
+
+        String osrmLeg1 = """
+            {
+              "code": "Ok",
+              "routes": [{
+                "distance": 1500.0,
+                "duration": 240.0,
+                "geometry": { "coordinates": [[77.6271, 12.9279], [77.6245, 12.9352]] },
+                "legs": [{
+                  "steps": [
+                    { "distance": 300.0, "duration": 45.0, "name": "80 Feet Road", "maneuver": { "type": "depart", "modifier": "north", "location": [77.6271, 12.9279] } },
+                    { "distance": 0.0, "duration": 0.0, "name": "", "maneuver": { "type": "arrive", "location": [77.6245, 12.9352] } }
+                  ]
+                }]
+              }]
+            }
+            """;
+        String osrmLeg2 = """
+            {
+              "code": "Ok",
+              "routes": [{
+                "distance": 6200.0,
+                "duration": 900.0,
+                "geometry": { "coordinates": [[77.6245, 12.9352], [77.5946, 12.9716]] },
+                "legs": [{
+                  "steps": [
+                    { "distance": 1200.0, "duration": 180.0, "name": "Hosur Road", "maneuver": { "type": "turn", "modifier": "left", "location": [77.6245, 12.9352] } },
+                    { "distance": 0.0, "duration": 0.0, "name": "", "maneuver": { "type": "arrive", "location": [77.5946, 12.9716] } }
+                  ]
+                }]
+              }]
+            }
+            """;
+
+        when(restTemplate.exchange(contains("77.627100,12.927900;77.624500,12.935200"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>(osrmLeg1, HttpStatus.OK));
+        when(restTemplate.exchange(contains("77.624500,12.935200;77.594600,12.971600"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>(osrmLeg2, HttpStatus.OK));
+
+        var nav = routingService.calculateTwoLegNavigation(donationId, volunteerUserId, "ROLE_VOLUNTEER");
+
+        assertNotNull(nav);
+        assertEquals(1, nav.getActiveLeg());
+        assertFalse(nav.isLeg1Completed());
+        assertEquals("ACTIVE", nav.getLeg1().getLegStatus());
+        assertEquals("UPCOMING", nav.getLeg2().getLegStatus());
+        assertEquals(1.5, nav.getLeg1().getRoadDistanceKm());
+        assertEquals(6.2, nav.getLeg2().getRoadDistanceKm());
+        assertEquals(7.7, nav.getTotalDistanceKm());
+        assertEquals(4, nav.getSteps().size());
+        assertEquals(1, nav.getSteps().get(0).getLeg());
+        assertEquals("Head north on 80 Feet Road", nav.getSteps().get(0).getInstruction());
+        assertEquals(2, nav.getSteps().get(2).getLeg());
+        assertEquals("Turn left onto Hosur Road", nav.getSteps().get(2).getInstruction());
+    }
+
+    @Test
+    @DisplayName("15. Two-leg navigation after pickup marks Leg 1 completed and routes Leg 2 from live driver GPS")
+    void testTwoLegNavigationAfterPickup() {
+        delivery.setStatus(DeliveryStatus.PICKED_UP);
+        donation.setStatus(DonationStatus.PICKED_UP);
+        when(deliveryRepository.findByDonationId(donationId)).thenReturn(Optional.of(delivery));
+
+        String osrmLeg2Active = """
+            {
+              "code": "Ok",
+              "routes": [{
+                "distance": 5100.0,
+                "duration": 720.0,
+                "geometry": { "coordinates": [[77.6271, 12.9279], [77.5946, 12.9716]] },
+                "legs": [{
+                  "steps": [
+                    { "distance": 500.0, "duration": 60.0, "name": "MG Road", "maneuver": { "type": "turn", "modifier": "right", "location": [77.6271, 12.9279] } }
+                  ]
+                }]
+              }]
+            }
+            """;
+        when(restTemplate.exchange(contains("steps=true"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>(osrmLeg2Active, HttpStatus.OK));
+
+        var nav = routingService.calculateTwoLegNavigation(donationId, volunteerUserId, "ROLE_VOLUNTEER");
+
+        assertEquals(2, nav.getActiveLeg());
+        assertTrue(nav.isLeg1Completed());
+        assertEquals("COMPLETED", nav.getLeg1().getLegStatus());
+        assertEquals(0.0, nav.getLeg1().getRoadDistanceKm());
+        assertEquals("ACTIVE", nav.getLeg2().getLegStatus());
+        assertEquals(5.1, nav.getLeg2().getRoadDistanceKm());
+        assertEquals(12, nav.getLeg2().getDurationMinutes());
+        assertEquals(1, nav.getSteps().size());
+        assertEquals(2, nav.getSteps().get(0).getLeg());
+    }
+
+    @Test
+    @DisplayName("16. Two-leg navigation strictly rejects Donor, NGO, and unassigned Volunteer")
+    void testTwoLegNavigationRejectsNonAssignedRoles() {
+        when(deliveryRepository.findByDonationId(donationId)).thenReturn(Optional.of(delivery));
+
+        assertThrows(AccessDeniedException.class, () ->
+                routingService.calculateTwoLegNavigation(donationId, donorUserId, "ROLE_DONOR"));
+        assertThrows(AccessDeniedException.class, () ->
+                routingService.calculateTwoLegNavigation(donationId, ngoUserId, "ROLE_NGO"));
+        assertThrows(AccessDeniedException.class, () ->
+                routingService.calculateTwoLegNavigation(donationId, strangerUserId, "ROLE_VOLUNTEER"));
+
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    @DisplayName("17. Two-leg navigation falls back gracefully without fabricating ETA or steps when OSRM fails")
+    void testTwoLegNavigationFallback() {
+        when(deliveryRepository.findByDonationId(donationId)).thenReturn(Optional.of(delivery));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenThrow(new RestClientException("OSRM down"));
+
+        var nav = routingService.calculateTwoLegNavigation(donationId, volunteerUserId, "ROLE_VOLUNTEER");
+
+        assertEquals("FALLBACK_ESTIMATE", nav.getLeg1().getRoutingStatus());
+        assertNull(nav.getLeg1().getDurationMinutes());
+        assertTrue(nav.getLeg1().getSteps().isEmpty());
+        assertTrue(nav.getSteps().isEmpty());
+    }
 }

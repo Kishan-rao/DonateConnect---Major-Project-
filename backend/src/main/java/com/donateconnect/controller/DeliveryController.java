@@ -154,8 +154,10 @@ public class DeliveryController {
             throw new org.springframework.security.access.AccessDeniedException("You can only regenerate OTP for your own deliveries");
         }
 
-        if (delivery.getStatus() != com.donateconnect.entity.DeliveryStatus.PICKED_UP) {
-            return ResponseEntity.badRequest().body(ApiResponse.error("OTP can only be regenerated for deliveries in PICKED_UP status."));
+        if (delivery.getStatus() != com.donateconnect.entity.DeliveryStatus.PICKED_UP
+                && delivery.getStatus() != com.donateconnect.entity.DeliveryStatus.EN_ROUTE_TO_NGO
+                && delivery.getStatus() != com.donateconnect.entity.DeliveryStatus.ARRIVED_AT_NGO) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("OTP can only be regenerated after pickup is confirmed."));
         }
 
         delivery.setDeliveryOtp(String.format("%06d", new java.security.SecureRandom().nextInt(1000000)));

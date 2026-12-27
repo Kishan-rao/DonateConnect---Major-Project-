@@ -152,8 +152,10 @@ public class UserServiceImpl implements UserService {
                     DeliveryStatus.ASSIGNED,
                     DeliveryStatus.ACCEPTED_BY_VOLUNTEER,
                     DeliveryStatus.EN_ROUTE_TO_PICKUP,
+                    DeliveryStatus.ARRIVED_AT_DONOR,
                     DeliveryStatus.PICKED_UP,
-                    DeliveryStatus.EN_ROUTE_TO_NGO
+                    DeliveryStatus.EN_ROUTE_TO_NGO,
+                    DeliveryStatus.ARRIVED_AT_NGO
             );
             if (deliveryRepository.existsByVolunteerIdAndStatusIn(userId, activeDeliveryStatuses)) {
                 log.warn("Attempt to delete volunteer account {} with active deliveries in progress", userId);

@@ -279,6 +279,34 @@ public class DeliveryServiceTest {
         verify(storageService, times(2)).load("proof.jpg");
     }
 
+    @Test
+    void testTwoLegStageTransitions_ArrivedAtDonorAndArrivedAtNgo() {
+        when(deliveryRepository.findByIdForUpdate(deliveryId)).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        delivery.setStatus(DeliveryStatus.EN_ROUTE_TO_PICKUP);
+        DeliveryDto arrivedDonor = deliveryService.updateDeliveryStatus(volunteerId, deliveryId, DeliveryStatus.ARRIVED_AT_DONOR);
+        assertEquals(DeliveryStatus.ARRIVED_AT_DONOR, arrivedDonor.getStatus());
+
+        DeliveryDto pickedUp = deliveryService.updateDeliveryStatus(volunteerId, deliveryId, DeliveryStatus.PICKED_UP);
+        assertEquals(DeliveryStatus.PICKED_UP, pickedUp.getStatus());
+
+        DeliveryDto enRouteNgo = deliveryService.updateDeliveryStatus(volunteerId, deliveryId, DeliveryStatus.EN_ROUTE_TO_NGO);
+        assertEquals(DeliveryStatus.EN_ROUTE_TO_NGO, enRouteNgo.getStatus());
+
+        DeliveryDto arrivedNgo = deliveryService.updateDeliveryStatus(volunteerId, deliveryId, DeliveryStatus.ARRIVED_AT_NGO);
+        assertEquals(DeliveryStatus.ARRIVED_AT_NGO, arrivedNgo.getStatus());
+    }
+
+    @Test
+    void testInvalidTransition_AssignedToArrivedAtNgo_Throws() {
+        delivery.setStatus(DeliveryStatus.ASSIGNED);
+        when(deliveryRepository.findByIdForUpdate(deliveryId)).thenReturn(Optional.of(delivery));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                deliveryService.updateDeliveryStatus(volunteerId, deliveryId, DeliveryStatus.ARRIVED_AT_NGO));
+    }
+
     private org.springframework.web.multipart.MultipartFile mockProofImage(byte[] data) {
         return new org.springframework.mock.web.MockMultipartFile(
                 "proofImage", "proof.jpg", "image/jpeg", data);
