@@ -265,13 +265,60 @@ describe('TrackDeliveryPage - Role-Based Live Tracking & 2-Leg Navigation', () =
     expect(screen.getByTestId('turn-by-turn-step-count')).toHaveTextContent('2 steps');
     expect(screen.queryByTestId('turn-by-turn-steps-list')).not.toBeInTheDocument();
 
-    // Expand turn-by-turn panel
+    // Expand turn-by-turn panel and test leg filter tabs
     fireEvent.click(screen.getByTestId('toggle-directions-btn'));
     expect(screen.getByTestId('turn-by-turn-steps-list')).toBeInTheDocument();
     expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('Head north on Ring Road');
     expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('600 m');
     expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('Turn right onto Charity Lane');
     expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('1.4 km');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Leg 1: Pickup/i }));
+    expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('Head north on Ring Road');
+    expect(screen.getByTestId('turn-by-turn-steps-list')).not.toHaveTextContent('Turn right onto Charity Lane');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Leg 2: NGO/i }));
+    expect(screen.getByTestId('turn-by-turn-steps-list')).toHaveTextContent('Turn right onto Charity Lane');
+    expect(screen.getByTestId('turn-by-turn-steps-list')).not.toHaveTextContent('Head north on Ring Road');
+  });
+
+  it('1b. falls back to direct OSRM steps when backend navigation endpoint returns 404', async () => {
+    vi.mocked(donationApi.getTwoLegNavigation).mockRejectedValue(new Error('Request failed with status code 404'));
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 2500,
+            duration: 360,
+            geometry: { coordinates: [[77.15, 28.15], [77.2, 28.2]] },
+            legs: [
+              {
+                steps: [
+                  {
+                    distance: 900,
+                    duration: 120,
+                    name: 'Fallback Road',
+                    maneuver: { type: 'turn', modifier: 'left', location: [77.15, 28.15] },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    await waitFor(() => expect(screen.queryByText('Initializing live map tracker...')).not.toBeInTheDocument());
+
+    await waitFor(() => {
+      expect(screen.getByTestId('turn-by-turn-step-count')).toHaveTextContent('1 step');
+    });
+    expect(screen.getByText('Turn left onto Fallback Road')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('2. Open in Google Maps button opens Google Maps Directions with origin -> pickup waypoint -> NGO destination', async () => {

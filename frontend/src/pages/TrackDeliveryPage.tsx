@@ -42,6 +42,7 @@ export const TrackDeliveryPage: React.FC = () => {
     etaLoading,
     navigation,
     navLoading,
+    navError,
     refreshRoutingNow,
     stopPolling,
   } = useLiveDeliveryTracking({
@@ -196,6 +197,8 @@ export const TrackDeliveryPage: React.FC = () => {
           etaLoading={etaLoading}
           navigation={navigation}
           navLoading={navLoading}
+          navError={navError}
+          onRetryNavigation={refreshRoutingNow}
           onBack={() => navigate(-1)}
           onNavigateToTasks={() => navigate('/driver-dashboard?tab=my-tasks')}
           onShowError={showError}

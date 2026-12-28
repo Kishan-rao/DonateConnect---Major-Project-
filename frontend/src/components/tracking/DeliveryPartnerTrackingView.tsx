@@ -41,6 +41,8 @@ interface DeliveryPartnerTrackingViewProps {
   etaLoading: boolean;
   navigation: TwoLegNavigationDto | null;
   navLoading: boolean;
+  navError?: string | null;
+  onRetryNavigation?: () => void;
   onBack: () => void;
   onNavigateToTasks: () => void;
   onShowError: (msg: string) => void;
@@ -72,6 +74,8 @@ export const DeliveryPartnerTrackingView: React.FC<DeliveryPartnerTrackingViewPr
   etaLoading,
   navigation,
   navLoading,
+  navError = null,
+  onRetryNavigation,
   onBack,
   onNavigateToTasks,
   onShowError,
@@ -662,7 +666,10 @@ export const DeliveryPartnerTrackingView: React.FC<DeliveryPartnerTrackingViewPr
         steps={navSteps}
         activeStepIndex={activeStepIndex}
         activeLeg={activeLeg}
+        leg1Completed={isPostPickup}
         loading={navLoading}
+        errorMessage={navError}
+        onRetry={onRetryNavigation}
         emptyMessage={
           navigation?.leg1?.routingStatus === 'DRIVER_OFFLINE' && !isPostPickup
             ? 'Start GPS tracking to load turn-by-turn directions from your location to the donor pickup.'

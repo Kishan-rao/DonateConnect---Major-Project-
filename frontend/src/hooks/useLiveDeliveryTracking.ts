@@ -12,6 +12,7 @@ import { Donation, DeliveryDto, RouteEtaDto, TwoLegNavigationDto } from '../type
 import { getWsUrl } from '../utils/urlUtils';
 import { getBaseUrl } from '../api/client';
 import { getDriftDistanceMeters, isTerminalStatus, isValidCoordinate } from '../utils/trackingHelpers';
+import { fetchOsrmTwoLegFallback } from '../utils/osrmClientFallback';
 
 interface UseLiveDeliveryTrackingOptions {
   donationId?: string;
@@ -51,11 +52,13 @@ export function useLiveDeliveryTracking({
   const pollInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const donationRef = useRef<Donation | null>(null);
   const deliveryRef = useRef<DeliveryDto | null>(null);
+  const currentLocRef = useRef<{ lat: number; lng: number } | null>(null);
   const routeEtaRef = useRef<RouteEtaDto | null>(null);
   const navigationRef = useRef<TwoLegNavigationDto | null>(null);
 
   useEffect(() => { donationRef.current = donation; }, [donation]);
   useEffect(() => { deliveryRef.current = delivery; }, [delivery]);
+  useEffect(() => { currentLocRef.current = currentLoc; }, [currentLoc]);
   useEffect(() => { routeEtaRef.current = routeEta; }, [routeEta]);
   useEffect(() => { navigationRef.current = navigation; }, [navigation]);
 
@@ -91,20 +94,61 @@ export function useLiveDeliveryTracking({
     if (isTerminalStatus(donationRef.current?.status, deliveryRef.current?.status)) return;
 
     const reqId = ++latestNavRequestId.current;
+    let backendError: string | null = null;
     try {
       setNavLoading(true);
       setNavError(null);
       const data = await getTwoLegNavigation(donationId);
-      if (reqId === latestNavRequestId.current) {
+      if (reqId !== latestNavRequestId.current) return;
+
+      // Use backend authoritative navigation when it contains steps or is explicitly offline
+      const hasSteps = Array.isArray(data?.steps) && data.steps.length > 0;
+      const isExplicitlyOffline =
+        data?.leg1?.routingStatus === 'DRIVER_OFFLINE' &&
+        data?.leg2?.routingStatus === 'DRIVER_OFFLINE';
+
+      if (hasSteps || isExplicitlyOffline) {
         setNavigation(data);
         lastNavFetchTime.current = Date.now();
         if (isValidCoordinate(data.driverLat, data.driverLng)) {
           lastNavOrigin.current = { lat: data.driverLat as number, lng: data.driverLng as number };
         }
+        return;
       }
+
+      // Otherwise keep backend metadata while trying OSRM fallback for missing steps
+      setNavigation(data);
     } catch (err: any) {
+      backendError = err?.response?.data?.message || err?.message || 'Two-leg navigation endpoint unavailable';
+    }
+
+    // Resilient fallback: query OpenStreetMap OSRM directly using real coordinates
+    // when the backend /navigation endpoint is unavailable (e.g. pending deploy) or returned 0 steps.
+    try {
+      const fallbackNav = await fetchOsrmTwoLegFallback({
+        donation: donationRef.current,
+        delivery: deliveryRef.current,
+        currentLoc: currentLocRef.current,
+        routeEta: routeEtaRef.current,
+      });
       if (reqId === latestNavRequestId.current) {
-        setNavError(err?.message || 'Two-leg navigation unavailable');
+        if (fallbackNav && (fallbackNav.steps.length > 0 || !navigationRef.current)) {
+          setNavigation(fallbackNav);
+          lastNavFetchTime.current = Date.now();
+          if (isValidCoordinate(fallbackNav.driverLat, fallbackNav.driverLng)) {
+            lastNavOrigin.current = {
+              lat: fallbackNav.driverLat as number,
+              lng: fallbackNav.driverLng as number,
+            };
+          }
+          setNavError(null);
+        } else if (backendError) {
+          setNavError(backendError);
+        }
+      }
+    } catch (fallbackErr: any) {
+      if (reqId === latestNavRequestId.current && backendError) {
+        setNavError(backendError || fallbackErr?.message || 'Two-leg navigation unavailable');
       }
     } finally {
       if (reqId === latestNavRequestId.current) {
@@ -336,6 +380,20 @@ export function useLiveDeliveryTracking({
 
     return () => clearInterval(interval);
   }, [donationId, donation?.status, delivery?.status, includeTwoLegNavigation, fetchRouteEta, fetchNavigation]);
+
+  // Retry 2-leg navigation once coordinates arrive if steps are still empty
+  useEffect(() => {
+    if (!includeTwoLegNavigation || !donation || !delivery) return;
+    if (isTerminalStatus(donation.status, delivery.status)) return;
+    if (navigationRef.current && navigationRef.current.steps.length > 0) return;
+    if (!currentLoc && !isValidCoordinate(delivery.lastLat, delivery.lastLng) && !isValidCoordinate(routeEta?.originLat, routeEta?.originLng)) {
+      return;
+    }
+    const timeSinceNav = Date.now() - lastNavFetchTime.current;
+    if (timeSinceNav > 2000) {
+      fetchNavigationRef.current();
+    }
+  }, [includeTwoLegNavigation, donation, delivery, currentLoc?.lat, currentLoc?.lng, routeEta?.originLat, routeEta?.originLng]);
 
   const stopPolling = useCallback(() => {
     if (pollInterval.current) {
